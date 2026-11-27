@@ -221,7 +221,8 @@ class Logic:
             game.check_score()
 
         def save_game():
-            game.save_game()
+            # A coroutine; Logic.execute awaits it.
+            return game.save_game()
 
         def describe_room():
             game.needs_room_update = True
