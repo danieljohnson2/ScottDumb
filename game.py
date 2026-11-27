@@ -133,6 +133,9 @@ class Game:
 
         self.treasure_room = self.rooms[extracted.treasure_room]
         self.treasure_count = extracted.treasure_count
+        if self.treasure_count <= 0:
+            # The header can be wrong; the definition says it can be calculated.
+            self.treasure_count = sum(1 for i in self.items if i.is_treasure)
 
         self.messages = extracted.messages
 
@@ -332,9 +335,14 @@ class Game:
         if self.lamp_item.room is not None and self.light_remaining > 0 and self.light_duration >= 0:
             self.light_remaining -= 1
             if self.light_remaining <= 0:
+                if self.is_lamp_present:
+                    self.output_line("Your light has run out.")
                 self.lamp_exhausted_flag.state = True
                 self.lamp_item.room = None
                 self.needs_room_update = True
+            elif self.light_remaining < 25 and self.light_remaining % 5 == 0:
+                if self.is_lamp_present:
+                    self.output_line("Your light is growing dim.")
 
         self.continuing_commands = False
 
@@ -386,6 +394,8 @@ class Game:
 
             self.drop_item(item)
             self.output_line("OK")
+        elif any(c.matches_words(verb, noun) for c in self.commands):
+            raise ValueError("I can't do that yet.")
         else:
             raise ValueError("I don't understand.")
 
@@ -420,11 +430,23 @@ class Game:
         treasures_found = sum(
             1 for t in self.treasure_room.get_items() if t.is_treasure
         )
-        score = int(treasures_found * 100 / self.treasure_count)
         self.output_line(f"I stored {treasures_found} treasures.")
-        self.output_line(f"On a scale of 0-100, that's: {score}")
-        if score == 100:
-            self.game_over = True
+        if self.treasure_count > 0:
+            score = int(treasures_found * 100 / self.treasure_count)
+            self.output_line(f"On a scale of 0-100, that's: {score}")
+            if treasures_found >= self.treasure_count:
+                self.output_line("Well done.")
+                self.game_over = True
+
+    @property
+    def is_lamp_present(self):
+        """True if the lamp is carried or in the room with the player."""
+        return self.lamp_item.room in (self.inventory, self.player_room)
+
+    @property
+    def is_too_dark(self):
+        """True if it is dark and there is no lamp to see by."""
+        return self.dark_flag.state and not self.is_lamp_present
 
     def get_inventory_words(self):
         """Returns the text to display when the user takes inventory."""
@@ -661,10 +683,7 @@ class Room(GameObject):
     def get_look_words(self):
         """The text to describe the room and everything in it."""
 
-        if (
-            self.game.dark_flag.state
-            and self.game.lamp_item.room != self.game.inventory
-        ):
+        if self.game.is_too_dark:
             return [OutputWord("It is too dark to see!")]
 
         items = self.get_items()

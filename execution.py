@@ -46,6 +46,11 @@ class Logic:
         """
         return False
 
+    def matches_words(self, verb, noun):
+        """True if this is a command for the verb and noun given, ignoring
+        whether its conditions are met."""
+        return False
+
     def check_command(self, verb, noun):
         """True if this is a command to handle the user command indicated
         by verb and noun. Also checks availability."""
@@ -204,10 +209,12 @@ class Logic:
             flag.state = False
 
         def die():
+            game.output_line("I am dead.")
             game.move_player(game.rooms[len(game.rooms) - 1])
             game.dark_flag.state = False
 
         def game_over():
+            game.output_line("The game is now over.")
             game.game_over = True
 
         def check_score():
@@ -381,11 +388,15 @@ class Command(Logic):
         self.verb = game.get_verb(verb_text) if verb_text is not None else None
         self.noun = game.get_noun(noun_text) if noun_text is not None else None
 
+    def matches_words(self, verb, noun):
+        return (
+            self.is_reachable
+            and self.verb == verb
+            and (self.noun is None or self.noun == noun)
+        )
+
     def check_command(self, verb, noun):
-        if self.is_reachable and self.verb == verb:
-            if self.noun is None or self.noun == noun:
-                return self.is_available
-        return False
+        return self.matches_words(verb, noun) and self.is_available
 
     def check_available_noun(self, noun):
         return self.is_reachable and self.noun == noun and self.is_available
