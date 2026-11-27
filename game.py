@@ -1,5 +1,6 @@
 import re
 from execution import Occurance, Command, Continuation
+from extraction import vocab_text
 
 
 class Game:
@@ -66,12 +67,13 @@ class Game:
             for text in g:
                 self.nouns[self.normalize_word(text)] = word
 
-        self.north_word = self.get_noun("NORTH")
-        self.south_word = self.get_noun("SOUTH")
-        self.east_word = self.get_noun("EAST")
-        self.west_word = self.get_noun("WEST")
-        self.up_word = self.get_noun("UP")
-        self.down_word = self.get_noun("DOWN")
+        # Nouns 1-6 are always the directions, whatever they are called.
+        self.north_word = self.get_noun(vocab_text(extracted.nouns, 1))
+        self.south_word = self.get_noun(vocab_text(extracted.nouns, 2))
+        self.east_word = self.get_noun(vocab_text(extracted.nouns, 3))
+        self.west_word = self.get_noun(vocab_text(extracted.nouns, 4))
+        self.up_word = self.get_noun(vocab_text(extracted.nouns, 5))
+        self.down_word = self.get_noun(vocab_text(extracted.nouns, 6))
         self.directions = [
             self.north_word,
             self.south_word,
@@ -95,9 +97,10 @@ class Game:
             for text in g:
                 self.verbs[self.normalize_word(text)] = word
 
-        self.go_word = self.get_verb("GO")
-        self.get_word = self.get_verb("GET")
-        self.drop_word = self.get_verb("DROP")
+        # Verbs 1, 10 and 18 are always GO, GET and DROP.
+        self.go_word = self.get_verb(vocab_text(extracted.verbs, 1))
+        self.get_word = self.get_verb(vocab_text(extracted.verbs, 10))
+        self.drop_word = self.get_verb(vocab_text(extracted.verbs, 18))
 
         for i, r in enumerate(self.rooms):
             src = extracted.rooms[i]
@@ -340,9 +343,10 @@ class Game:
                 if logic.is_continuation:
                     if logic.is_available:
                         await logic.execute()
-                else:
-                    self.continuing_commands = False
-            elif not logic.is_continuation and logic.check_occurance():
+                    continue
+                # The chain has ended; this logic still gets its normal chance below.
+                self.continuing_commands = False
+            if not logic.is_continuation and logic.check_occurance():
                 await logic.execute()
 
     async def perform_command(self, verb, noun):
@@ -439,6 +443,16 @@ class Game:
             self.output_word(word)
         self.output_line()
 
+    def room_from_index(self, index):
+        """Converts a room number from the game data to a Room. 0 means
+        'not in the game' (None), and -1 or 255 mean the inventory."""
+        if index in (-1, 255):
+            return self.inventory
+        elif index == 0:
+            return None
+        else:
+            return self.rooms[index]
+
     def move_player(self, new_room):
         """Moves the player to a new room."""
         self.player_room = new_room
@@ -515,14 +529,6 @@ class Game:
         Returns True if the game was loaded, and False if this was cancelled.
         """
 
-        def find_room(index):
-            if index in (-1, 255):
-                return self.inventory
-            elif index == 0:
-                return None
-            else:
-                return self.rooms[index]
-
         path = await self.get_load_game_path()
         if path is None:
             return False
@@ -532,7 +538,7 @@ class Game:
             for n in range(0, 16):
                 line = file.readline().split()
                 self.counters[n].value = int(line[0])
-                self.saved_player_rooms[n] = find_room(int(line[1]))
+                self.saved_player_rooms[n] = self.room_from_index(int(line[1]))
 
             state = file.readline().split()
             bitflags = int(state[0])
@@ -540,13 +546,13 @@ class Game:
                 f.state = (bitflags & 1) != 0
                 bitflags = bitflags >> 1
 
-            self.player_room = find_room(int(state[2]))
+            self.player_room = self.room_from_index(int(state[2]))
             self.counter.value = int(state[3])
-            self.saved_player_room = find_room(int(state[4]))
+            self.saved_player_room = self.room_from_index(int(state[4]))
             self.light_remaining = int(state[5])
 
             for item in self.items:
-                item.room = find_room(int(file.readline()))
+                item.room = self.room_from_index(int(file.readline()))
 
         self.game_over = False
         self.needs_room_update = True

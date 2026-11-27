@@ -189,6 +189,20 @@ def split_number(number, multiplier):
     return (high, low)
 
 
+def vocab_text(words, index):
+    """Returns the text of the vocabulary entry at index, with any leading
+    synonym '*' removed. Returns None if the index is out of range or the
+    entry is empty or padding, since no such word can be typed.
+    """
+
+    if index < 0 or index >= len(words):
+        return None
+    text = words[index].lstrip("*")
+    if text in ("", "."):
+        return None
+    return text
+
+
 def group_words(words):
     """Takes a list of words, and groups them, returning a list-of-lists.
 

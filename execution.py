@@ -1,6 +1,8 @@
 import asyncio
 from random import randint
 
+from extraction import vocab_text
+
 
 class Logic:
     """This class contains the actual opcodes to execute for the game.
@@ -143,7 +145,12 @@ class Logic:
             pass  # we don't do this
 
         def get_item():
-            game.get_item(item)
+            # Like ScottFree, a full inventory just prints a message; the
+            # remaining actions still run.
+            try:
+                game.get_item(item)
+            except ValueError as e:
+                game.output_line(str(e))
 
         def superget_item():
             game.get_item(item, force=True)
@@ -215,6 +222,7 @@ class Logic:
         def refill_lamp():
             game.light_remaining = game.light_duration
             game.move_item(game.lamp_item, game.inventory)
+            game.lamp_exhausted_flag.state = False
 
         def swap_specific_loc():
             saved_player_room = game.saved_player_rooms[saved_room_value]
@@ -225,7 +233,8 @@ class Logic:
             game.continuing_commands = True
 
         def undefined():
-            raise ValueError(f"Undefined action op: {op}")
+            # ScottFree reports unknown actions when run, and carries on.
+            game.output_line(f"Unknown action {op}")
 
         if op == 0:
             return lambda: None
@@ -259,7 +268,7 @@ class Logic:
             return die
         if op == 62:
             item = game.items[value_source()]
-            room = game.rooms[value_source()]
+            room = game.room_from_index(value_source())
             return move_item
         if op == 63:
             return game_over
@@ -329,11 +338,16 @@ class Logic:
 
             return wait
         if op == 89:
-            picture = value_source()
-            raise NotImplementedError(f"Action 89: SAGA graphics not supported (picture {picture})")
+            # SAGA 'draw picture'; graphics are not supported, so this
+            # consumes its argument (if any) and does nothing.
+            try:
+                value_source()
+            except IndexError:
+                pass
+            return lambda: None
         if op >= 102:
             return lambda: game.output_line(game.messages[op - 50])
-        return undefined()
+        return undefined
 
 
 class Occurance(Logic):
@@ -355,24 +369,34 @@ class Command(Logic):
 
     def __init__(self, game, extracted, extracted_action):
         Logic.__init__(self, game, extracted_action)
-        verb_index = extracted_action.verb
+        verb_text = vocab_text(extracted.verbs, extracted_action.verb)
         noun_index = extracted_action.noun
-        self.verb = game.get_verb(extracted.verbs[verb_index])
-        self.noun = (
-            game.get_noun(extracted.nouns[noun_index]) if noun_index > 0 else None
+        noun_text = vocab_text(extracted.nouns, noun_index) if noun_index > 0 else None
+
+        # A command naming a word that isn't in the vocabulary can never be
+        # typed, so it never matches (as in ScottFree).
+        self.is_reachable = verb_text is not None and (
+            noun_index == 0 or noun_text is not None
         )
+        self.verb = game.get_verb(verb_text) if verb_text is not None else None
+        self.noun = game.get_noun(noun_text) if noun_text is not None else None
 
     def check_command(self, verb, noun):
-        if self.verb == verb:
+        if self.is_reachable and self.verb == verb:
             if self.noun is None or self.noun == noun:
                 return self.is_available
         return False
 
     def check_available_noun(self, noun):
-        return self.noun == noun and self.is_available
+        return self.is_reachable and self.noun == noun and self.is_available
 
     def check_available_verb(self, verb):
-        return self.verb == verb and self.noun is None and self.is_available
+        return (
+            self.is_reachable
+            and self.verb == verb
+            and self.noun is None
+            and self.is_available
+        )
 
 
 class Continuation(Logic):
