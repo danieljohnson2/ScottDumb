@@ -360,9 +360,19 @@ class Game:
     async def perform_command(self, verb, noun):
         """Executes a command given. Either verb or noun can be None.
 
-        This executes commands first, but if none are found it implements
-        some default verbs.
+        Movement comes first, as in ScottFree: GO with a direction (or a
+        direction alone) moves the player, and the game's own commands never
+        see it. (Many games have a "GO anything" command that just says
+        "Sorry", for nouns that aren't directions.) Otherwise this executes
+        commands, but if none are found it implements some default verbs.
         """
+
+        going = verb is None or verb == self.go_word
+        if going and noun is None:
+            raise ValueError("Give me a direction too.")
+        if going and noun in self.direction_words:
+            self.go(noun)
+            return
 
         halted = await self.execute_command(
             self.commands, lambda logic: logic.check_command(verb, noun)
@@ -371,11 +381,9 @@ class Game:
         if halted:
             return
 
-        if verb is None or verb == self.go_word:
-            next = self.player_room.get_move(noun)
-            if next is None:
-                raise WordError(noun, "I can't go there!")
-            self.move_player(next)
+        if going:
+            # Not a direction, since movement came first: this raises.
+            self.player_room.get_move(noun)
         elif verb == self.get_word:
             item = self.get_carry_item(noun)
             if item is None:
@@ -474,6 +482,35 @@ class Game:
             return None
         else:
             return self.rooms[index]
+
+    @property
+    def direction_words(self):
+        """The nouns for the six directions."""
+        return (
+            self.north_word,
+            self.south_word,
+            self.east_word,
+            self.west_word,
+            self.up_word,
+            self.down_word,
+        )
+
+    def go(self, direction):
+        """Moves the player, if there is a way. In the dark this is
+        dangerous, and trying to go where there is no way is fatal, as in
+        ScottFree."""
+        dark = self.is_too_dark
+        if dark:
+            self.output_line("Dangerous to move in the dark!")
+        next = self.player_room.get_move(direction)
+        if next is not None:
+            self.move_player(next)
+        elif dark:
+            self.output_line("I fell down and broke my neck.")
+            self.output_line("The game is now over.")
+            self.game_over = True
+        else:
+            raise WordError(direction, "I can't go there!")
 
     def move_player(self, new_room):
         """Moves the player to a new room."""

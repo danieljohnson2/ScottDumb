@@ -301,8 +301,11 @@ class GameWindow(Gtk.Window):
         """This handles a user command; it parses it and
         echos it to the output, then starts it executing."""
         game = self.game
+        self.command_entry.set_text("")
+        if not cmd.strip():
+            # Blank input takes no turn.
+            return
         try:
-            self.command_entry.set_text("")
             verb, noun = game.parse_command(cmd)
             game.output_line("> " + cmd)
             self.flush_output()
